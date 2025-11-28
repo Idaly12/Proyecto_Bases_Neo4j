@@ -15,11 +15,13 @@ class AppMenuPrincipal:
     
     def __init__(self, raiz, id_usuario, nombre_usuario):
         self.raiz = raiz
+        # Guardamos quién inició sesión para usarlo al crear posts
         self.id_usuario_sesion = id_usuario
         self.nombre_usuario_sesion = nombre_usuario
         
         self.raiz.title(f"Blog de Recetas - Sesión de: {nombre_usuario}")
         self.raiz.geometry("1366x768")
+        # Forzar maximizado
         self.raiz.after(0, lambda: self.raiz.state('zoomed'))
         
         if DRIVER is None:
@@ -27,31 +29,31 @@ class AppMenuPrincipal:
             self.raiz.quit()
             return
             
-        # Cargar datos auxiliares
+        # Cargar datos auxiliares (Categorías, Tags)
         gestor_usuarios.cargar_mapa()
         gestor_categorias.cargar_mapa()
         gestor_etiquetas.cargar_mapa()
 
-        # Layout
+        # Layout: Grid de 2 columnas (Sidebar a la izquierda, Contenido a la derecha)
         self.raiz.grid_columnconfigure(1, weight=1) 
         self.raiz.grid_rowconfigure(0, weight=1) 
 
-        # --- SIDEBAR ---
+        # --- SIDEBAR (Menú Lateral) ---
         self.frame_sidebar = ctk.CTkFrame(self.raiz, width=200, corner_radius=0)
         self.frame_sidebar.grid(row=0, column=0, sticky="nsew")
         self.frame_sidebar.grid_rowconfigure(6, weight=1) 
 
         ctk.CTkLabel(self.frame_sidebar, text="Menú", font=("Arial", 20, "bold")).pack(pady=20)
         
-        # Botón Feed General
+        # Botones de Navegación
         self.btn_feed = ctk.CTkButton(self.frame_sidebar, text="Explorar Recetas", command=lambda: self.cambiar_vista("feed"))
         self.btn_feed.pack(pady=10, padx=20, fill="x")
 
-        # Botón MI PERFIL
+        # Botón para ver SOLO mis recetas
         self.btn_perfil = ctk.CTkButton(self.frame_sidebar, text="Mi Perfil (Mis Posts)", command=lambda: self.cambiar_vista("perfil"), fg_color="#E38217")
         self.btn_perfil.pack(pady=10, padx=20, fill="x")
         
-        # Botones Admin (Categorias/Tags)
+        # Botones Admin
         self.btn_cat = ctk.CTkButton(self.frame_sidebar, text="Categorías", command=lambda: self.cambiar_vista("categories"))
         self.btn_cat.pack(pady=10, padx=20, fill="x")
         self.btn_tags = ctk.CTkButton(self.frame_sidebar, text="Tags", command=lambda: self.cambiar_vista("tags"))
@@ -59,20 +61,20 @@ class AppMenuPrincipal:
         
         ctk.CTkButton(self.frame_sidebar, text="Salir", command=self.raiz.quit, fg_color="red").pack(side="bottom", pady=20, padx=20, fill="x")
 
-        # --- AREA PRINCIPAL ---
+        # --- AREA PRINCIPAL (Donde cambia el contenido) ---
         self.frame_contenido = ctk.CTkFrame(self.raiz, corner_radius=0)
         self.frame_contenido.grid(row=0, column=1, sticky="nsew", padx=10, pady=10)
         self.frame_contenido.grid_columnconfigure(0, weight=1)
         self.frame_contenido.grid_rowconfigure(0, weight=1)
         
-        # Inicializar frames
         self.frames = {}
-        self.vista_actual = "feed" # feed, perfil, categories, tags
+        self.vista_actual = "feed" 
         
-        # Creamos la vista por defecto
+        # Iniciar mostrando el Feed
         self.cambiar_vista("feed")
 
     def cambiar_vista(self, nombre_vista):
+        """Limpia el área principal y carga la vista solicitada."""
         # Limpiar contenido anterior
         for widget in self.frame_contenido.winfo_children():
             widget.destroy()
@@ -80,9 +82,9 @@ class AppMenuPrincipal:
         self.vista_actual = nombre_vista
         
         if nombre_vista == "feed":
-            self.crear_vista_articulos(modo="todos")
+            self.crear_vista_articulos(modo="todos") # Todos los posts
         elif nombre_vista == "perfil":
-            self.crear_vista_articulos(modo="mio")
+            self.crear_vista_articulos(modo="mio")   # Solo mis posts
         elif nombre_vista == "categories":
             self.crear_vista_generica("Categorías", gestor_categorias)
         elif nombre_vista == "tags":
@@ -93,36 +95,34 @@ class AppMenuPrincipal:
         titulo = "Explorar Recetas" if modo == "todos" else f"Mis Recetas de {self.nombre_usuario_sesion}"
         ctk.CTkLabel(self.frame_contenido, text=titulo, font=("Arial", 24, "bold")).pack(pady=10)
         
-        # Barra superior
+        # Barra superior (Buscador y botón nuevo)
         frame_top = ctk.CTkFrame(self.frame_contenido)
         frame_top.pack(fill="x", padx=10, pady=5)
         
         if modo == "todos":
-            # Buscador solo en feed general
             self.entry_busqueda = ctk.CTkEntry(frame_top, placeholder_text="Buscar receta...", width=300)
             self.entry_busqueda.pack(side="left", padx=5)
             ctk.CTkButton(frame_top, text="Buscar", command=lambda: self.cargar_lista_articulos(modo)).pack(side="left", padx=5)
         
-        # Botón Crear solo visible
         ctk.CTkButton(frame_top, text="+ Nueva Receta", command=self.abrir_crear_receta, fg_color="green").pack(side="right", padx=5)
 
-        # Lista de recetas (Scrollable)
+        # Frame con Scroll para la lista de recetas
         self.scroll_recetas = ctk.CTkScrollableFrame(self.frame_contenido)
         self.scroll_recetas.pack(fill="both", expand=True, padx=10, pady=10)
         
         self.cargar_lista_articulos(modo)
 
     def cargar_lista_articulos(self, modo):
-        # Limpiar lista
+        # Limpiar lista visual
         for widget in self.scroll_recetas.winfo_children():
             widget.destroy()
             
-        # Obtener datos
+        # Obtener datos de Logica.py
         if modo == "mio":
-            recetas = gestor_articulos.obtener_por_autor(self.id_usuario_sesion)
+            recetas = gestor_articulos.obtener_por_autor(self.id_usuario_sesion) # Filtro por autor
         else:
-            recetas = gestor_articulos.aggregate()
-            # Filtrar por búsqueda si existe
+            recetas = gestor_articulos.aggregate() # Trae todo
+            # Filtro simple en memoria para la búsqueda
             if hasattr(self, 'entry_busqueda'):
                 q = self.entry_busqueda.get().lower()
                 if q:
@@ -136,22 +136,21 @@ class AppMenuPrincipal:
             self.crear_tarjeta_receta(r)
 
     def crear_tarjeta_receta(self, receta):
+        # Renderiza una "tarjeta" visual por cada receta
         card = ctk.CTkFrame(self.scroll_recetas, fg_color=("gray85", "gray20"))
         card.pack(fill="x", pady=5, padx=5)
         
-        # Datos
         titulo = receta.get("title", "Sin Título")
         autor = receta.get("author_details", {}).get("name", "Anonimo")
         fecha = str(receta.get("date", ""))[:10]
         
-        # Header de la tarjeta
         header = ctk.CTkFrame(card, fg_color="transparent")
         header.pack(fill="x", padx=10, pady=5)
         
         ctk.CTkLabel(header, text=titulo, font=("Arial", 16, "bold")).pack(side="left")
         ctk.CTkLabel(header, text=f"por {autor} | {fecha}", text_color="gray").pack(side="right")
         
-        # Botón de acción (Ver / Editar)
+        # Determina si el usuario actual es dueño de la receta
         es_mio = (receta.get("user_id") == self.id_usuario_sesion)
         txt_btn = "Editar / Gestionar" if es_mio else "Leer y Comentar"
         color_btn = "orange" if es_mio else "#3B82F6"
@@ -159,7 +158,7 @@ class AppMenuPrincipal:
         ctk.CTkButton(card, text=txt_btn, fg_color=color_btn, height=25,
                       command=lambda: self.abrir_detalle_receta(receta)).pack(pady=(0, 10), padx=10, fill="x")
 
-    # --- DETALLE / CREACIÓN ---
+    # --- DETALLE / CREACIÓN (Ventana Modal) ---
     
     def abrir_crear_receta(self):
         self.abrir_ventana_detalle(es_nuevo=True)
@@ -176,14 +175,14 @@ class AppMenuPrincipal:
             ventana.title("Nueva Receta")
             es_propietario = True
         else:
+            # Verifica propiedad para saber si habilitar edición
             es_propietario = (receta.get("user_id") == self.id_usuario_sesion)
             ventana.title(f"Receta: {receta.get('title')}")
 
-        # Scroll principal de la ventana modal
         scroll = ctk.CTkScrollableFrame(ventana)
         scroll.pack(fill="both", expand=True, padx=20, pady=20)
 
-        # --- CAMPOS ---
+        # Campos de formulario
         ctk.CTkLabel(scroll, text="Título:", anchor="w").pack(fill="x")
         entry_titulo = ctk.CTkEntry(scroll)
         entry_titulo.pack(fill="x", pady=5)
@@ -192,7 +191,6 @@ class AppMenuPrincipal:
         txt_contenido = ctk.CTkTextbox(scroll, height=200)
         txt_contenido.pack(fill="x", pady=5)
         
-        # Categorias y Tags (Solo editables si es propietario)
         frame_cats = ctk.CTkFrame(scroll)
         frame_tags = ctk.CTkFrame(scroll)
         
@@ -200,6 +198,7 @@ class AppMenuPrincipal:
         vars_tags = []
 
         if es_propietario:
+            # Si es dueño, muestra checkboxes para editar categorías/tags
             frame_cats.pack(fill="x", pady=5)
             ctk.CTkLabel(frame_cats, text="Categorías:").pack(anchor="w")
             vars_cats = self._crear_checkboxes(frame_cats, gestor_categorias)
@@ -208,13 +207,13 @@ class AppMenuPrincipal:
             ctk.CTkLabel(frame_tags, text="Etiquetas:").pack(anchor="w")
             vars_tags = self._crear_checkboxes(frame_tags, gestor_etiquetas)
         else:
-            # Si no es propietario, solo mostrar texto
+            # Si NO es dueño, solo muestra el texto (Read-only)
             cats_str = ", ".join([c['name'] for c in receta.get('category_details', [])])
             tags_str = ", ".join([t['name'] for t in receta.get('tag_details', [])])
             ctk.CTkLabel(scroll, text=f"Categorías: {cats_str}", text_color="gray").pack(pady=5, anchor="w")
             ctk.CTkLabel(scroll, text=f"Tags: {tags_str}", text_color="gray").pack(pady=5, anchor="w")
 
-        # Llenar datos si existe receta
+        # Llenar datos si es edición
         if not es_nuevo and receta:
             entry_titulo.insert(0, receta.get("title", ""))
             txt_contenido.insert("1.0", receta.get("text", ""))
@@ -222,7 +221,7 @@ class AppMenuPrincipal:
                 self._marcar_checks(vars_cats, receta.get("categories", []))
                 self._marcar_checks(vars_tags, receta.get("tags", []))
             
-            # Bloquear edición si no es el dueño
+            # Bloquear inputs si no es dueño
             if not es_propietario:
                 entry_titulo.configure(state="disabled")
                 txt_contenido.configure(state="disabled")
@@ -245,7 +244,6 @@ class AppMenuPrincipal:
         if not es_nuevo:
             ctk.CTkLabel(scroll, text="--- Comentarios ---", font=("Arial", 18, "bold")).pack(pady=(30, 10), anchor="w")
             
-            # Área para escribir
             frame_write = ctk.CTkFrame(scroll)
             frame_write.pack(fill="x", pady=5)
             entry_comentario = ctk.CTkEntry(frame_write, placeholder_text="Escribe un comentario...")
@@ -255,30 +253,29 @@ class AppMenuPrincipal:
                                          command=lambda: self.publicar_comentario(receta['_id'], entry_comentario, box_comments))
             btn_comentar.pack(side="right", padx=5)
             
-            # Caja visualizadora
             box_comments = ctk.CTkTextbox(scroll, height=200, state="disabled")
             box_comments.pack(fill="x", pady=10)
             
             self.cargar_comentarios(receta['_id'], box_comments)
 
-    # --- LÓGICA CRUD ---
+    # --- LÓGICA CRUD (Conecta con Logica.py) ---
     def guardar(self, ventana, receta_obj, titulo, texto, cats, tags):
         if not titulo or not texto: return
         
+        # Filtra solo los IDs de los checkboxes marcados
         ids_c = [id_ for var, id_ in cats if var.get()]
         ids_t = [id_ for var, id_ in tags if var.get()]
         
-        # YA NO SE SELECCIONA USUARIO, SE USA self.id_usuario_sesion
         try:
-            if receta_obj: # Editar
+            if receta_obj: # Si hay objeto, es Editar
                 gestor_articulos.actualizar_articulo_grafo(receta_obj['_id'], titulo, texto, self.id_usuario_sesion, ids_c, ids_t)
                 messagebox.showinfo("Éxito", "Receta actualizada.")
-            else: # Crear
+            else: # Si no, es Crear
                 gestor_articulos.crear_articulo_grafo(titulo, texto, self.id_usuario_sesion, ids_c, ids_t)
                 messagebox.showinfo("Éxito", "Receta publicada.")
             
             ventana.destroy()
-            self.cargar_lista_articulos(self.vista_actual) # Recargar vista actual
+            self.cargar_lista_articulos(self.vista_actual) # Recargar pantalla
         except Exception as e:
             messagebox.showerror("Error", str(e))
 
@@ -295,7 +292,7 @@ class AppMenuPrincipal:
         box.delete("1.0", "end")
         txt = ""
         for c in comentarios:
-            autor = c.get('author_details', {}).get('name', 'Usuario') # Mostramos Nombre
+            autor = c.get('author_details', {}).get('name', 'Usuario')
             fecha = str(c.get('date', ""))[:16].replace("T", " ")
             txt += f"[{autor}]: {c.get('text')}\nOf: {fecha}\n{'-'*40}\n"
         box.insert("1.0", txt if txt else "Sé el primero en comentar.")
@@ -310,8 +307,9 @@ class AppMenuPrincipal:
         else:
             messagebox.showerror("Error", "No se pudo comentar")
 
-    # --- UTILIDADES ---
+    # --- UTILIDADES PARA GUI ---
     def _crear_checkboxes(self, parent, gestor):
+        # Genera checkboxes dinámicamente según lo que haya en la base de datos
         vars_list = []
         nombres = gestor.obtener_todos_los_nombres()
         frame = ctk.CTkScrollableFrame(parent, height=80)
@@ -323,11 +321,12 @@ class AppMenuPrincipal:
         return vars_list
 
     def _marcar_checks(self, vars_list, ids_activos):
+        # Marca los checkboxes que ya tenía la receta guardados
         for v, id_ in vars_list:
             if id_ in ids_activos: v.set(1)
 
     def crear_vista_generica(self, titulo, gestor):
-        # Reutilizamos lógica simplificada para categorías/tags
+        # Reutilizamos lógica simplificada para administrar categorías/tags
         ctk.CTkLabel(self.frame_contenido, text=f"Gestionar {titulo}", font=("Arial", 20)).pack(pady=10)
         frame_add = ctk.CTkFrame(self.frame_contenido)
         frame_add.pack(pady=10)
@@ -345,12 +344,15 @@ class AppMenuPrincipal:
 if __name__ == "__main__":
     ctk.set_appearance_mode("dark")
     
-
+    # IMPORTANTE: Aquí recuperamos los datos enviados por Login.py
+    # sys.argv[0] es el nombre del script
+    # sys.argv[1] será el ID del usuario
+    # sys.argv[2] será el Nombre del usuario
     if len(sys.argv) > 2:
         user_id = sys.argv[1]
         user_name = sys.argv[2]
     else:
-        # Fallback por si se ejecuta manual para pruebas (Solo Dev)
+        # Modo debug si abres Menu.py directamente sin pasar por Login
         user_id = "dev_id" 
         user_name = "Developer"
         print("Advertencia: Ejecutando sin sesión real.")

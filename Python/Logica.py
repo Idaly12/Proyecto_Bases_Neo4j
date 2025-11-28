@@ -1,30 +1,35 @@
-from Conexion import DRIVER
-import uuid
-import datetime
+from Conexion import DRIVER 
+import uuid      
+import datetime  
 
 # --- FUNCIÓN AUXILIAR ---
 def nodo_a_dict(nodo):
-    """Convierte un nodo de Neo4j a un diccionario Python estándar."""
+    """
+    Neo4j devuelve objetos 'Node'. Esta función los convierte 
+    a diccionarios de Python simples {} para que la interfaz los entienda.
+    """
     if not nodo: return None
     datos = dict(nodo) 
-    # Mapeamos el 'id' interno (UUID generado) a '_id' para compatibilidad con la GUI
+    # Truco: La GUI espera '_id', pero Neo4j usa 'id'. Aquí lo mapeamos.
     datos['_id'] = datos.get('id') 
     return datos
 
 class GestorEntidad:
-    """Clase base para gestionar operaciones CRUD básicas en Neo4j."""
+    """Clase PADRE. Contiene las funciones CRUD básicas que sirven para 
+    Usuarios, Categorías y Tags por igual (para no repetir código)."""
     
     def __init__(self, label, clave_nombre="name"):
         if DRIVER is None:
             raise ConnectionError("No hay conexión a Neo4j.")
         self.driver = DRIVER
-        self.label = label # Ejemplo: "User", "Category", "Tag"
-        self.clave_nombre = clave_nombre # Campo principal (name, email)
-        self.mapa_nombre_a_id = {}
+        self.label = label # Etiqueta del nodo en Neo4j (ej: "User", "Category")
+        self.clave_nombre = clave_nombre # El campo principal (ej: "email" o "name")
+        self.mapa_nombre_a_id = {} # Un diccionario caché para búsquedas rápidas en memoria
 
     def cargar_mapa(self):
-        """Carga un caché de {Nombre: ID} para búsquedas rápidas."""
+        """Descarga todos los nodos de este tipo y guarda {Nombre: ID} en memoria."""
         self.mapa_nombre_a_id.clear()
+        # Query Cypher: Busca todos los nodos con la etiqueta self.label
         query = f"MATCH (n:{self.label}) RETURN n.id AS id, n.{self.clave_nombre} AS clave"
         try:
             with self.driver.session() as session:
@@ -36,6 +41,7 @@ class GestorEntidad:
         except Exception as e:
             print(f"Error cargando mapa {self.label}: {e}")
 
+    # Funciones de ayuda para los menús desplegables
     def obtener_todos_los_nombres(self):
         return list(self.mapa_nombre_a_id.keys())
     
@@ -45,26 +51,28 @@ class GestorEntidad:
     # --- CRUD Genérico (Create, Read, Update, Delete) ---
 
     def obtener_todos(self):
+        # Query: Traeme todos los nodos de este tipo
         query = f"MATCH (n:{self.label}) RETURN n"
         lista = []
         with self.driver.session() as session:
             result = session.run(query)
             for record in result:
-                lista.append(nodo_a_dict(record["n"]))
+                lista.append(nodo_a_dict(record["n"])) # Convertimos a diccionario
         return lista
 
     def crear_uno(self, datos):
-        # Generamos un ID único (UUID) porque Neo4j no lo hace por defecto como Mongo
+        # 1. Generamos ID manual 
         nuevo_id = str(uuid.uuid4())
         datos['id'] = nuevo_id
         
-        # Construcción dinámica de la query
+        # 2. Construimos la query dinámicamente según los datos que lleguen
         props = ", ".join([f"{k}: ${k}" for k in datos.keys()])
+        # Query: CREATE (n:User {email: $email, ...})
         query = f"CREATE (n:{self.label} {{{props}}}) RETURN n.id"
         
         try:
             with self.driver.session() as session:
-                session.run(query, **datos)
+                session.run(query, **datos) # Ejecutamos enviando los datos como parámetros
                 self.cargar_mapa() # Actualizamos el caché
                 return nuevo_id
         except Exception as e:
@@ -72,6 +80,7 @@ class GestorEntidad:
             return None
 
     def actualizar_uno(self, id_objeto, nuevos_datos):
+        # Query: Busca por ID y actualiza propiedades (SET n += ...)
         query = f"MATCH (n:{self.label} {{id: $id}}) SET n += $props RETURN count(n) as total"
         try:
             with self.driver.session() as session:
@@ -84,7 +93,8 @@ class GestorEntidad:
             return 0
 
     def eliminar_uno(self, id_objeto):
-        # DETACH DELETE borra el nodo Y sus relaciones
+        # DETACH DELETE es vital en grafos: Borra el nodo Y sus relaciones.
+        # Si no usas DETACH, Neo4j daría error si el nodo tiene flechas conectadas.
         query = f"MATCH (n:{self.label} {{id: $id}}) DETACH DELETE n"
         try:
             with self.driver.session() as session:
@@ -95,20 +105,21 @@ class GestorEntidad:
             print(f"Error eliminando: {e}")
             return 0
 
-# --- GESTORES ESPECÍFICOS ---
+# --- GESTORES ESPECÍFICOS (Heredan de GestorEntidad) ---
 
 class GestorUsuario(GestorEntidad):
     def __init__(self):
-        super().__init__("User", clave_nombre="email")
+        super().__init__("User", clave_nombre="email") # Configura para manejar Nodos :User
         
     def autenticar(self, email, password):
+        # Busca un usuario que coincida EXACTAMENTE con email y contraseña
         query = "MATCH (u:User {email: $email, password: $password}) RETURN u"
         with self.driver.session() as session:
             result = session.run(query, email=email, password=password)
             record = result.single()
             if record:
-                return nodo_a_dict(record["u"])
-            return None
+                return nodo_a_dict(record["u"]) # Retorna el usuario si existe
+            return None # Retorna None si falló el login
 
 class GestorCategoria(GestorEntidad):
     def __init__(self):
@@ -119,11 +130,8 @@ class GestorEtiqueta(GestorEntidad):
         super().__init__("Tag", clave_nombre="name")
 
 # --- GESTOR DE ARTÍCULOS (RECETAS) ---
+# Este es especial, no hereda de GestorEntidad porque maneja RELACIONES complejas.
 class GestorArticulo:
-    """
-    Gestión compleja de Artículos. 
-    Maneja relaciones (User)-[:WROTE]->(Article), (Article)-[:BELONGS_TO]->(Category), etc.
-    """
     def __init__(self):
         self.driver = DRIVER
         
@@ -132,6 +140,8 @@ class GestorArticulo:
 
     # 1. Obtener TODOS los artículos (Feed General)
     def aggregate(self):
+        # Query: Busca artículos y Opcionalmente sus relaciones (Autor, Categoría, Tags)
+        # collect(DISTINCT c) agrupa todas las categorías de una receta en una lista
         query = """
         MATCH (a:Article)
         OPTIONAL MATCH (u:User)-[:WROTE]->(a)
@@ -144,6 +154,7 @@ class GestorArticulo:
 
     # 2. Obtener SOLO artículos de un usuario (Mi Perfil)
     def obtener_por_autor(self, id_usuario):
+        # Query: Similar a la anterior, pero empieza filtrando por el usuario específico (u:User {id: $uid})
         query = """
         MATCH (u:User {id: $uid})-[:WROTE]->(a:Article)
         OPTIONAL MATCH (a)-[:BELONGS_TO]->(c:Category)
@@ -154,21 +165,22 @@ class GestorArticulo:
         return self._procesar_resultados(query, uid=id_usuario)
 
     def _procesar_resultados(self, query, **kwargs):
-        """Helper interno para formatear la salida de Neo4j a diccionarios."""
+        """Función interna para limpiar y ordenar los datos que vienen de Neo4j."""
         lista_articulos = []
         try:
             with self.driver.session() as session:
                 result = session.run(query, **kwargs)
                 for record in result:
+                    # Convertimos nodos a diccionarios
                     art_dict = nodo_a_dict(record["a"])
                     user_dict = nodo_a_dict(record["u"])
                     
-                    # Estructura anidada para la GUI
+                    # Armamos una estructura bonita para la interfaz
                     art_dict["author_details"] = user_dict if user_dict else {"name": "Desconocido", "email": "N/A"}
                     art_dict["category_details"] = [nodo_a_dict(c) for c in record["categories"]]
                     art_dict["tag_details"] = [nodo_a_dict(t) for t in record["tags"]]
                     
-                    # Listas de IDs para edición
+                    # Extraemos solo los IDs para cuando queramos editar (saber qué checkbox marcar)
                     art_dict["categories"] = [c["id"] for c in art_dict["category_details"]]
                     art_dict["tags"] = [t["id"] for t in art_dict["tag_details"]]
                     
@@ -185,6 +197,12 @@ class GestorArticulo:
         nuevo_id = str(uuid.uuid4())
         fecha = datetime.datetime.now().isoformat()
         
+        # Query Compleja:
+        # 1. Encuentra al Usuario.
+        # 2. Crea el Artículo.
+        # 3. Crea la relación [:WROTE] (Escribió).
+        # 4. Usa UNWIND (bucle) para crear relaciones [:BELONGS_TO] con cada categoría seleccionada.
+        # 5. Usa UNWIND para crear relaciones [:TAGGED_WITH] con cada tag.
         query = """
         MATCH (u:User {id: $uid})
         CREATE (a:Article {id: $aid, title: $title, text: $text, date: $date})
@@ -205,6 +223,11 @@ class GestorArticulo:
 
     # 4. Actualizar Artículo
     def actualizar_articulo_grafo(self, id_articulo, titulo, texto, id_usuario, ids_categorias, ids_tags):
+        # Query de Actualización:
+        # Actualiza título y texto.
+        # BORRA las relaciones viejas de categorías y tags.
+        # CREA las nuevas relaciones según lo que el usuario seleccionó.
+        # (Nota: No borramos al autor, porque el autor no cambia).
         query = """
         MATCH (a:Article {id: $aid})
         SET a.title = $title, a.text = $text, a.last_modified = $date
@@ -214,8 +237,6 @@ class GestorArticulo:
         OPTIONAL MATCH (a)-[r1:BELONGS_TO]->() DELETE r1
         WITH a
         OPTIONAL MATCH (a)-[r2:TAGGED_WITH]->() DELETE r2
-        
-        // Nota: No borramos la relación de Autor (WROTE) porque el autor no cambia al editar.
         
         // 2. Crear nuevas relaciones de Categoría y Tag
         WITH a
@@ -232,12 +253,14 @@ class GestorArticulo:
                         cat_ids=ids_categorias, tag_ids=ids_tags)
 
     def eliminar_uno(self, id_articulo):
+        # Borra el artículo y todo lo que esté conectado a él
         query = "MATCH (a:Article {id: $id}) DETACH DELETE a"
         with self.driver.session() as session:
             session.run(query, id=id_articulo)
             return 1 
 
     def buscar_por_id(self, id_articulo):
+        # Busca un solo artículo y sus detalles para mostrar en el formulario de edición
         query = """
         MATCH (a:Article {id: $id})
         OPTIONAL MATCH (a)-[:BELONGS_TO]->(c:Category)
@@ -265,6 +288,9 @@ class GestorComentario(GestorEntidad):
         super().__init__("Comment", clave_nombre="text")
 
     def crear_comentario(self, id_articulo, id_usuario, texto):
+        # Crea nodo Comentario y dos relaciones:
+        # (Usuario)-[:WROTE]->(Comentario)
+        # (Comentario)-[:ABOUT]->(Articulo)
         nuevo_id = str(uuid.uuid4())
         fecha = datetime.datetime.now().isoformat()
         query = """
@@ -282,6 +308,7 @@ class GestorComentario(GestorEntidad):
             return None
 
     def obtener_comentarios_por_articulo(self, id_articulo):
+        # Busca comentarios relacionados al artículo via [:ABOUT]
         query = """
         MATCH (c:Comment)-[:ABOUT]->(a:Article {id: $aid})
         MATCH (u:User)-[:WROTE]->(c)
@@ -297,6 +324,7 @@ class GestorComentario(GestorEntidad):
         return comentarios
 
 # --- INSTANCIAS GLOBALES (Para importar en otros archivos) ---
+# Al crear estas variables aquí, aseguramos que Login y Menu usen los mismos gestores
 gestor_usuarios = GestorUsuario()
 gestor_categorias = GestorCategoria()
 gestor_etiquetas = GestorEtiqueta()
